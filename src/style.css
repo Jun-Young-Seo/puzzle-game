@@ -1,0 +1,414 @@
+:root {
+  --ink: #2c241b;
+  --muted: #857665;
+  --accent: #b0502a;
+  --paper: rgba(255, 252, 246, 0.9);
+  --line: rgba(60, 40, 20, 0.08);
+  --shadow: 0 6px 24px rgba(70, 45, 20, 0.12), 0 1px 3px rgba(70, 45, 20, 0.08);
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  font-family: -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Pretendard', 'Noto Sans KR', system-ui, sans-serif;
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  background: #ece4d6;
+}
+
+#app {
+  position: fixed;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 90% 70% at 50% 42%, #fbf8f2 0%, #f1eadf 48%, #e2d7c5 100%);
+}
+
+#stage {
+  position: absolute;
+  inset: 0;
+}
+
+#stage canvas {
+  display: block;
+  touch-action: none;
+}
+
+.screen {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.screen[hidden],
+.win[hidden] {
+  display: none;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ───────── 메뉴 ───────── */
+
+.brand {
+  position: absolute;
+  top: calc(var(--safe-t) + 34px);
+  left: 0;
+  right: 0;
+  text-align: center;
+}
+
+.brand h1 {
+  margin: 0;
+  font-size: 44px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  padding-left: 0.18em;
+}
+
+.brand p {
+  margin: 6px 0 0;
+  font-size: 14px;
+  color: var(--muted);
+  letter-spacing: 0.02em;
+}
+
+.menu-bottom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 0 16px calc(var(--safe-b) + 14px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  max-width: 440px;
+  display: grid;
+  gap: 8px;
+}
+
+.list button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 13px 16px;
+  text-align: left;
+  background: var(--paper);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+  transition: transform 0.12s ease;
+}
+
+.list button:active {
+  transform: scale(0.98);
+}
+
+.list .num {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  font-weight: 700;
+  background: #efe6d6;
+  color: #6b5a47;
+}
+
+.list .done .num {
+  background: var(--accent);
+  color: #fff;
+}
+
+.list .txt {
+  flex: 1;
+  min-width: 0;
+}
+
+.list .t {
+  display: block;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.list .d {
+  display: block;
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.list .go {
+  color: #b9a890;
+  width: 18px;
+  height: 18px;
+}
+
+.menu-foot {
+  margin: 12px 0 0;
+  font-size: 11.5px;
+  color: #a19280;
+  text-align: center;
+}
+
+/* ───────── 게임 HUD ───────── */
+
+.topbar {
+  position: absolute;
+  top: calc(var(--safe-t) + 8px);
+  left: calc(var(--safe-l) + 8px);
+  right: calc(var(--safe-r) + 8px);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.icon-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #5d4d3c;
+}
+
+.icon-btn:active {
+  background: rgba(60, 40, 20, 0.07);
+}
+
+.heading {
+  flex: 1;
+  text-align: center;
+  min-width: 0;
+}
+
+.heading h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.heading p {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.coach {
+  position: absolute;
+  top: calc(var(--safe-t) + 70px);
+  left: 50%;
+  transform: translate(-50%, -6px);
+  max-width: min(86vw, 420px);
+  width: max-content;
+  padding: 10px 16px;
+  border-radius: 14px;
+  background: rgba(44, 36, 27, 0.86);
+  color: #fbf6ee;
+  font-size: 14px;
+  line-height: 1.45;
+  text-align: center;
+  opacity: 0;
+  transition:
+    opacity 0.25s ease,
+    transform 0.25s ease;
+}
+
+.coach.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.toolbar {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--safe-b) + 14px);
+  transform: translateX(-50%);
+  display: flex;
+  gap: 4px;
+  padding: 6px;
+  background: var(--paper);
+  border-radius: 22px;
+  box-shadow: var(--shadow);
+  pointer-events: auto;
+}
+
+.toolbar button {
+  width: 76px;
+  padding: 8px 0 6px;
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  color: #4d3f31;
+}
+
+.toolbar button span {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.toolbar button:active {
+  background: rgba(60, 40, 20, 0.07);
+}
+
+.toolbar button:disabled {
+  opacity: 0.35;
+}
+
+/* 가로 화면(낮은 높이): 도구 막대를 오른쪽 세로로 */
+@media (orientation: landscape) and (max-height: 540px) {
+  .toolbar {
+    left: auto;
+    right: calc(var(--safe-r) + 12px);
+    bottom: 50%;
+    transform: translateY(50%);
+    flex-direction: column;
+  }
+  .toolbar button {
+    width: 64px;
+  }
+  .brand {
+    top: calc(var(--safe-t) + 14px);
+    left: calc(var(--safe-l) + 28px);
+    right: auto;
+    text-align: left;
+  }
+  .brand h1 {
+    font-size: 34px;
+    padding-left: 0;
+  }
+  .menu-bottom {
+    left: auto;
+    right: calc(var(--safe-r) + 16px);
+    top: 0;
+    bottom: 0;
+    width: min(46vw, 400px);
+    justify-content: center;
+    padding: calc(var(--safe-t) + 12px) 0 calc(var(--safe-b) + 12px);
+  }
+  .list {
+    gap: 6px;
+  }
+  .list button {
+    padding: 9px 14px;
+  }
+  .coach {
+    top: calc(var(--safe-t) + 60px);
+  }
+}
+
+/* ───────── 풀었을 때 ───────── */
+
+.win {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 16px 16px calc(var(--safe-b) + 16px);
+  background: linear-gradient(to top, rgba(40, 28, 16, 0.18), transparent 55%);
+  animation: fade 0.35s ease;
+}
+
+.win .card {
+  width: 100%;
+  max-width: 400px;
+  padding: 22px 20px 16px;
+  background: #fffcf6;
+  border-radius: 22px;
+  box-shadow: 0 18px 50px rgba(60, 35, 10, 0.25);
+  text-align: center;
+  animation: rise 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+
+.win .kicker {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent);
+  letter-spacing: 0.08em;
+}
+
+.win h3 {
+  margin: 6px 0 4px;
+  font-size: 24px;
+}
+
+.win .stats {
+  margin: 0 0 18px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.win .actions {
+  display: flex;
+  gap: 8px;
+}
+
+.win .actions button {
+  flex: 1;
+  height: 48px;
+  border-radius: 14px;
+  background: #f0e8da;
+  font-weight: 600;
+}
+
+.win .actions .primary {
+  background: var(--ink);
+  color: #fff8ee;
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes rise {
+  from {
+    transform: translateY(30px);
+    opacity: 0;
+  }
+}
