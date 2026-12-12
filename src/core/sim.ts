@@ -24,6 +24,8 @@ export interface GravityMove {
   part: number;
   axis: Axis;
   delta: number;
+  /** 중력으로 퍼즐 밖으로 빠져나감 (구슬이 출구로 굴러 나감) */
+  removed?: true;
 }
 
 const ALL_AXES: Axis[] = [0, 1, 2];
@@ -90,10 +92,27 @@ export class PuzzleSim {
     return { offsets: Array.from(this.offsets), removed: [...this.removed] };
   }
 
+  /**
+   * 바뀐 부품만 다시 놓는다. 풀이기(BFS)는 상태를 수십만 번 되돌리는데,
+   * 대부분 한 부품만 다르므로 점유 지도를 통째로 다시 만드는 것보다 훨씬 빠르다.
+   */
   restore(s: Snapshot): void {
-    this.offsets.set(s.offsets);
-    this.removed = [...s.removed];
-    this.rebuild();
+    for (let p = 0; p < this.n; p++) {
+      const i = p * 3;
+      if (
+        this.removed[p] === s.removed[p] &&
+        this.offsets[i] === s.offsets[i] &&
+        this.offsets[i + 1] === s.offsets[i + 1] &&
+        this.offsets[i + 2] === s.offsets[i + 2]
+      )
+        continue;
+      if (!this.removed[p]) this.place(p, false);
+      this.offsets[i] = s.offsets[i];
+      this.offsets[i + 1] = s.offsets[i + 1];
+      this.offsets[i + 2] = s.offsets[i + 2];
+      this.removed[p] = s.removed[p];
+      if (!this.removed[p]) this.place(p, true);
+    }
   }
 
   /** 중복 상태 판별용 키. 고정 부품이 없으면 첫 부품 기준 상대 좌표로 정규화(전체 평행이동은 같은 상태). */
@@ -181,6 +200,25 @@ export class PuzzleSim {
     return best;
   }
 
+  /** 부품 p를 axis 방향(s)으로 밀 때 처음 부딪히는 부품들. 막힘 표시에 쓴다. */
+  blockers(p: number, a: Axis, s: 1 | -1): number[] {
+    const r = this.freeRange(p, a);
+    const d = s > 0 ? r.pos : r.neg;
+    if (!Number.isFinite(d)) return [];
+    const out = new Set<number>();
+    const c = this.local[p];
+    const w = [0, 0, 0];
+    for (let i = 0; i < c.length; i += 3) {
+      w[0] = c[i] + this.offsets[p * 3];
+      w[1] = c[i + 1] + this.offsets[p * 3 + 1];
+      w[2] = c[i + 2] + this.offsets[p * 3 + 2];
+      w[a] += s * (d + 1);
+      const q = this.occ.get(cellKey(w[0], w[1], w[2]));
+      if (q !== undefined && q !== p) out.add(q);
+    }
+    return [...out];
+  }
+
   /** 이 방향으로 몇 칸 가야 다른 부품들의 경계를 완전히 벗어나는지 */
   escapeDistance(p: number, a: Axis, s: 1 | -1): number {
     const o = this.othersBounds(p);
@@ -203,26 +241,39 @@ export class PuzzleSim {
   }
 
   /**
-   * 중력: 퍼즐 기준 중력 방향 g(단위벡터)에서, 중력 부품이 자기 축 성분이 충분히 크면
-   * 막힐 때까지 미끄러진다. 한 부품이 움직이면 다른 부품이 풀릴 수 있으니 안정될 때까지 반복.
+   * 중력: 퍼즐 기준 중력 방향 g(단위벡터)에서, 중력 부품은 자기가 움직일 수 있는 축 중
+   * 중력 성분이 threshold 이상인 축(큰 것부터)으로 막힐 때까지 미끄러진다.
+   * 한 부품이 움직이면 다른 부품이 풀릴 수 있으니 안정될 때까지 반복.
+   * 빼낼 수 있는(removable) 중력 부품은 앞이 뻥 뚫려 있으면 퍼즐 밖으로 빠져나간다.
    */
   applyGravity(g: readonly number[], threshold = 0.55): GravityMove[] {
     const moves: GravityMove[] = [];
-    for (let guard = 0; guard < 8; guard++) {
+    for (let guard = 0; guard < 12; guard++) {
       let changed = false;
       for (const p of this.gravityParts) {
         if (this.removed[p]) continue;
-        const a = this.axes[p][0];
-        const comp = g[a];
-        if (Math.abs(comp) < threshold) continue;
-        const s = comp > 0 ? 1 : -1;
-        const r = this.freeRange(p, a);
-        let d = s > 0 ? r.pos : r.neg;
-        if (!Number.isFinite(d)) d = 0; // 안전장치: 중력 부품은 절대 밖으로 빠지지 않음
-        if (d > 0) {
-          this.move(p, a, s * d);
-          moves.push({ part: p, axis: a, delta: s * d });
-          changed = true;
+        const cand = this.axes[p].filter((a) => Math.abs(g[a]) >= threshold);
+        cand.sort((a, b) => Math.abs(g[b]) - Math.abs(g[a]));
+        for (const a of cand) {
+          const s: 1 | -1 = g[a] > 0 ? 1 : -1;
+          const r = this.freeRange(p, a);
+          let d = s > 0 ? r.pos : r.neg;
+          if (d === Infinity) {
+            if (this.removable[p]) {
+              const esc = this.escapeDistance(p, a, s);
+              this.remove(p);
+              moves.push({ part: p, axis: a, delta: s * esc, removed: true });
+              changed = true;
+              break;
+            }
+            d = 0; // 안전장치: 빼낼 수 없는 중력 부품은 밖으로 나가지 않음
+          }
+          if (d > 0) {
+            this.move(p, a, s * d);
+            moves.push({ part: p, axis: a, delta: s * d });
+            changed = true;
+            break;
+          }
         }
       }
       if (!changed) break;

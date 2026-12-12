@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { outlineUniforms } from './materials';
 
 /**
  * 렌더러 + 장면 + 카메라 + 조명.
@@ -49,15 +50,16 @@ export class Stage {
     // 환경광: 미리 만든 방 모양 장면을 반사/확산 조명으로 (HDRI 다운로드 불필요)
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environmentIntensity = 0.62;
+    // 환경광은 약하게, 주광(왼쪽 위 앞)은 강하게: 윗면·옆면·그늘면의 밝기 차이가 커야 높낮이가 읽힌다
+    this.scene.environmentIntensity = 0.42;
     pmrem.dispose();
 
-    this.light = new THREE.DirectionalLight(0xfff1e0, 2.1);
-    this.light.position.set(-1.1, 4.3, 1.5);
+    this.light = new THREE.DirectionalLight(0xfff1e0, 2.7);
+    this.light.position.set(-1.7, 4.2, 2.1);
     this.light.castShadow = true;
     const sc = this.light.shadow.camera;
-    sc.left = sc.bottom = -1.7;
-    sc.right = sc.top = 1.7;
+    sc.left = sc.bottom = -2.0;
+    sc.right = sc.top = 2.0;
     sc.near = 0.5;
     sc.far = 9;
     this.light.shadow.mapSize.set(2048, 2048);
@@ -66,8 +68,12 @@ export class Stage {
     this.light.shadow.radius = 4;
     this.scene.add(this.light);
 
-    const hemi = new THREE.HemisphereLight(0xfff8f0, 0xcbb89c, 0.35);
+    const hemi = new THREE.HemisphereLight(0xfff8f0, 0xcbb89c, 0.3);
     this.scene.add(hemi);
+    // 오른쪽 뒤에서 아주 약한 보조광: 그늘면이 새까맣게 뭉개지지 않도록
+    const fill = new THREE.DirectionalLight(0xdfe8ff, 0.35);
+    fill.position.set(3, 1.2, -2);
+    this.scene.add(fill);
 
     // 바닥: 그림자만 받는 투명한 판
     const ground = new THREE.Mesh(
@@ -91,8 +97,11 @@ export class Stage {
   resize(): void {
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.dprCap));
+    const dpr = Math.min(window.devicePixelRatio || 1, this.dprCap);
+    this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false);
+    outlineUniforms.uResolution.value.set(w * dpr, h * dpr);
+    outlineUniforms.uWidth.value = 1.25 * dpr;
     this.renderer.domElement.style.width = `${w}px`;
     this.renderer.domElement.style.height = `${h}px`;
     this.camera.aspect = w / h;
@@ -103,7 +112,8 @@ export class Stage {
   /** 반지름 1인 퍼즐이 화면 비율(세로/가로)에 상관없이 여백을 두고 들어오도록 거리 계산 */
   fitCamera(): void {
     const cam = this.camera;
-    const pad = 1.32;
+    // 퍼즐(반지름 1 구)이 화면 짧은 변의 대부분을 채우도록. 가로 화면은 위아래 UI 때문에 여유를 더 둔다.
+    const pad = cam.aspect > 1.2 ? 1.22 : 1.1;
     const vf = THREE.MathUtils.degToRad(cam.fov) / 2;
     const hf = Math.atan(Math.tan(vf) * cam.aspect);
     const d = (pad / Math.sin(Math.min(vf, hf))) * this.zoom;
@@ -121,6 +131,13 @@ export class Stage {
   setFrame(cx: number, cy: number, zoom: number): void {
     this.frame = { cx, cy };
     this.setZoom(zoom);
+  }
+
+  /** 카메라가 내려다보는 각도 (쟁반형 퍼즐은 높게) */
+  setElevation(e: number): void {
+    this.elevation = e;
+    this.fitCamera();
+    this.invalidate();
   }
 
   setZoom(z: number): void {

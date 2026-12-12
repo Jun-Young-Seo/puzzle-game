@@ -37,7 +37,7 @@ export const latch: PuzzleDef = {
     { id: 'stopper', cells: stopper, role: 'red', grain: 1 },
   ],
   coach: {
-    start: '나무 조각을 손가락으로 끌어 밀어보세요. 빈 곳을 끌면 퍼즐이 돌아가요.',
+    start: '조각을 누르면 움직일 수 있는 방향이 화살표로 보여요. 빈 곳을 끌면 퍼즐이 돌아가요.',
     blocked: '막혔네요. 무엇이 빗장을 붙잡고 있을까요?',
     removed: { stopper: '좋아요! 이제 빗장을 끝까지 당겨보세요.' },
   },

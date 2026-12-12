@@ -4,6 +4,7 @@ import { PuzzleSim, type Range, type Snapshot } from './core/sim';
 import { solve } from './core/solver';
 import type { Axis, PuzzleDef } from './core/types';
 import { Gestures } from './input/gestures';
+import { MoveArrows, type ArrowSpec } from './render/arrows';
 import { PuzzleView } from './render/puzzleView';
 import type { Stage } from './render/stage';
 
@@ -38,6 +39,9 @@ interface DragState {
   lastT: number;
   lastTime: number;
   bumped: number;
+  /** 화살표 기준점 (잡은 순간의 월드 좌표) */
+  arrows: ArrowSpec[];
+  holdTimer: number;
 }
 
 const ease = {
@@ -49,6 +53,10 @@ const ease = {
 
 const UP = new THREE.Vector3(0, 1, 0);
 const RIGHT = new THREE.Vector3(1, 0, 0);
+const FORWARD = new THREE.Vector3(0, 0, 1);
+/** 쟁반 기울이기: 최대 각도와 중력이 구슬을 움직이기 시작하는 성분 (sin 25° ≈ 0.42) */
+const TILT_MAX = 0.62;
+const TILT_THRESHOLD = 0.42;
 
 export class Game {
   readonly sim: PuzzleSim;
@@ -70,6 +78,10 @@ export class Game {
   private told = { blocked: false, gravity: false, start: false };
   private disposed = false;
   private baseZoom: number;
+  private arrows: MoveArrows;
+  private readonly tiltMode: boolean;
+  /** 쟁반 기울기 (x축=앞뒤, z축=좌우), 라디안 */
+  private tilt = { x: 0, z: 0, held: false };
 
   constructor(
     readonly def: PuzzleDef,
@@ -79,7 +91,12 @@ export class Game {
     opts: { showcase?: boolean } = {},
   ) {
     this.sim = new PuzzleSim(def);
+    this.tiltMode = def.control === 'tilt';
+    stage.setElevation(def.elevation ?? 0.36);
+    // 납작한 퍼즐은 확대해서 시작. 단 가로 화면에선 높이가 모자라니 확대하지 않는다
+    if (!opts.showcase) stage.setZoom(stage.camera.aspect > 1.2 ? Math.max(1, def.zoom ?? 1) : (def.zoom ?? 1));
     this.baseZoom = stage.zoom;
+    this.arrows = new MoveArrows(stage.scene);
     this.initial = this.sim.snapshot();
     stage.jolt.position.set(0, 0, 0);
     this.view = new PuzzleView(def, stage.jolt);
@@ -119,6 +136,7 @@ export class Game {
 
   dispose(): void {
     this.disposed = true;
+    this.arrows.dispose();
     this.gestures.cancel();
     this.gestures.enabled = false;
     this.sfx.slideStop();
@@ -168,6 +186,15 @@ export class Game {
 
   private rotate(dx: number, dy: number): void {
     const el = this.stage.renderer.domElement;
+    if (this.tiltMode) {
+      // 쟁반 기울이기: 오른쪽으로 끌면 오른쪽이 내려가고, 아래로 끌면 내 쪽이 내려간다
+      const k = 2.2 / Math.min(el.clientWidth, el.clientHeight);
+      this.tilt.held = true;
+      this.tilt.z = THREE.MathUtils.clamp(this.tilt.z - dx * k, -TILT_MAX, TILT_MAX);
+      this.tilt.x = THREE.MathUtils.clamp(this.tilt.x + dy * k, -TILT_MAX, TILT_MAX);
+      this.applyTilt();
+      return;
+    }
     const k = 3.0 / Math.min(el.clientWidth, el.clientHeight);
     const root = this.stage.root;
     root.quaternion
@@ -179,8 +206,34 @@ export class Game {
     this.evalGravity();
   }
 
+  private applyTilt(): void {
+    const root = this.stage.root;
+    root.quaternion
+      .setFromAxisAngle(RIGHT, this.tilt.x)
+      .multiply(new THREE.Quaternion().setFromAxisAngle(FORWARD, this.tilt.z))
+      .multiply(this.initialQuat);
+    root.updateMatrixWorld(true);
+    this.stage.invalidate();
+    this.evalGravity();
+  }
+
+  /** 손을 떼면 쟁반이 스르륵 수평으로 돌아온다 */
+  private levelOut(): void {
+    this.tilt.held = false;
+    this.stage.addUpdater((dt) => {
+      if (this.disposed || this.tilt.held) return false;
+      const k = Math.exp(-dt * 9);
+      this.tilt.x *= k;
+      this.tilt.z *= k;
+      if (Math.abs(this.tilt.x) + Math.abs(this.tilt.z) < 0.002) this.tilt.x = this.tilt.z = 0;
+      this.applyTilt();
+      return this.tilt.x !== 0 || this.tilt.z !== 0;
+    });
+  }
+
   private pinch(scale: number, twist: number): void {
     this.stage.setZoom(this.stage.zoom / scale);
+    if (this.tiltMode) return;
     if (Math.abs(twist) > 0.0005) {
       const axis = this.stage.camera.position.clone().normalize();
       this.stage.root.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(axis, -twist)).normalize();
@@ -191,6 +244,10 @@ export class Game {
 
   /** 손을 떼도 잠시 굴러가는 관성 */
   private release(vx: number, vy: number): void {
+    if (this.tiltMode) {
+      this.levelOut();
+      return;
+    }
     if (Math.hypot(vx, vy) < 60) return;
     this.spin = { x: vx, y: vy };
     if (this.spinning) return;
@@ -223,6 +280,7 @@ export class Game {
     const zoomFrom = this.stage.zoom;
     let t = 0;
     this.spinning = false;
+    this.tilt.x = this.tilt.z = 0;
     this.stage.addUpdater((dt) => {
       if (this.disposed) return false;
       t = Math.min(1, t + dt / 0.45);
@@ -247,10 +305,53 @@ export class Game {
     this.anims.delete(part);
     const c = this.committed(part);
     this.view.setOffset(part, c.x, c.y, c.z);
-    this.drag = {
+    this.view.setGlow(part, 0.07, 0.05, 0.02);
+    // 잡은 조각이 갈 수 있는 방향마다 화살표.
+    // 막힌 방향은 흐리게 보여주되, 너무 많으면 오히려 헷갈리니 "그 조각 본래의 방향"만:
+    //  - 움직이는 축을 정해둔 조각(블록, 빗장): 그 축의 양방향 전부
+    //  - 어느 축이든 되는 조각(버 막대 등): 지금 갈 수 있는 방향 + 길쭉한 방향(나뭇결)
+    const specs: ArrowSpec[] = [];
+    const explicit = !!this.def.parts[part].axes;
+    const grain = this.def.parts[part].grain;
+    for (const axis of this.sim.axes[part]) {
+      const r = this.sim.freeRange(part, axis);
+      for (const dir of [1, -1] as const) {
+        const free = (dir > 0 ? r.pos : r.neg) > 0;
+        if (!free && !explicit && axis !== grain) continue;
+        specs.push({ origin: this.lastHit.clone(), dir: this.view.axisWorld(axis).multiplyScalar(dir), free });
+      }
+    }
+    const d: DragState = {
       part, startX: x, startY: y, hit: this.lastHit.clone(),
       t0: 0, t: 0, vel: 0, lastT: 0, lastTime: performance.now(), bumped: 0,
+      arrows: specs, holdTimer: 0,
     };
+    this.drag = d;
+    this.arrows.set(specs);
+    this.runArrows();
+    // 움직이지 않고 꾹 누르고 있으면 투시: 다른 조각이 반투명해져 잡은 조각의 전체 모양이 보인다
+    d.holdTimer = window.setTimeout(() => {
+      if (this.drag !== d || d.axis !== undefined || this.disposed) return;
+      this.view.setGhost(part);
+      this.sfx.tick();
+      this.stage.invalidate();
+    }, 420);
+  }
+
+  /** 잡고 있는 동안 화살표를 매 프레임 카메라 쪽으로 돌리고 조각을 따라가게 */
+  private runArrows(): void {
+    const step = (dt: number): boolean => {
+      if (this.disposed || !this.arrows.visible) return false;
+      const d = this.drag;
+      const shift = new THREE.Vector3();
+      if (d) {
+        const g = this.view.group;
+        shift.copy(g.localToWorld(this.view.getOffset(d.part).clone())).sub(g.localToWorld(this.committed(d.part)));
+      }
+      this.arrows.update(this.stage.camera, this.stage.renderer.domElement.clientHeight, shift, dt);
+      return true;
+    };
+    this.stage.addUpdater(step);
   }
 
   /** 처음 움직인 방향과 가장 잘 맞는 축을 고른다: 각 축을 화면에 투영해서 비교 */
@@ -270,6 +371,7 @@ export class Game {
     if (!best) return;
     d.axis = best.axis;
     d.dir = best.dir;
+    this.arrows.set(d.arrows.filter((a) => Math.abs(a.dir.dot(best.dir)) > 0.9));
     d.screenAxis = best.s;
     d.range = this.sim.freeRange(d.part, best.axis);
     // 축을 품으면서 카메라를 최대한 정면으로 보는 평면 → 손가락 광선과 교차시켜 이동량을 구한다
@@ -332,20 +434,48 @@ export class Game {
     this.stage.invalidate();
   }
 
-  private bump(d: DragState, side: number): void {
+  private bump(d: DragState, side: 1 | -1): void {
     d.bumped = side;
     this.sfx.knock(Math.min(1, Math.abs(d.vel) / 12));
     this.sfx.buzz(10);
-    if (!this.told.blocked && this.def.coach?.blocked) {
+    // 무엇이 막고 있는지 보여준다: 막는 조각을 빨갛게, 막힌 쪽 화살표도 빨갛게.
+    // 고정된 틀에 닿은 건 당연한 끝이라 굳이 빛내지 않는다 (상자 전체가 번쩍이면 오히려 혼란)
+    const blockers = this.sim.blockers(d.part, d.axis!, side).filter((q) => !this.sim.fixed[q]);
+    for (const q of blockers) this.flashPart(q);
+    if (this.view.ghosted !== null) this.view.setGhost(d.part, blockers);
+    this.arrows.flash(d.dir!.clone().multiplyScalar(side));
+    if (!this.told.blocked && blockers.length) {
       this.told.blocked = true;
-      this.events.coach(this.def.coach.blocked);
+      this.events.coach(this.def.coach?.blocked ?? '빨갛게 빛난 조각이 길을 막고 있어요.');
     }
+  }
+
+  /** 조각을 빨갛게 한 번 번쩍 */
+  private flashPart(q: number): void {
+    let t = 0;
+    const step = (dt: number): boolean => {
+      if (this.disposed) return false;
+      t = Math.min(1, t + dt / 0.6);
+      const g = Math.sin(t * Math.PI) * 0.6;
+      this.view.setGlow(q, g * 0.85, g * 0.16, g * 0.06);
+      return t < 1;
+    };
+    this.stage.addUpdater(step);
+  }
+
+  private endTouchLook(d: DragState): void {
+    clearTimeout(d.holdTimer);
+    this.arrows.hide();
+    this.view.setGhost(null);
+    this.view.setGlow(d.part, 0, 0, 0);
+    this.stage.invalidate();
   }
 
   private dragEnd(): void {
     const d = this.drag;
     this.drag = undefined;
     if (!d) return;
+    this.endTouchLook(d);
     this.sfx.slideStop();
     if (d.axis === undefined || !d.range) {
       this.settle(d.part);
@@ -397,6 +527,10 @@ export class Game {
   private afterCommit(): void {
     this.evalGravity();
     this.emitMoves();
+    this.checkSolved();
+  }
+
+  private checkSolved(): void {
     if (!this.solved && this.sim.isSolved()) {
       this.solved = true;
       const seconds = Math.round((performance.now() - this.startTime) / 1000);
@@ -413,12 +547,25 @@ export class Game {
 
   /** 화면 아래(월드 -y)를 퍼즐 기준 좌표로 바꿔서 중력 부품을 미끄러뜨린다 */
   private evalGravity(): void {
-    if (!this.sim.gravityParts.length || this.drag) return;
+    if (!this.sim.gravityParts.length || this.drag || this.solved) return;
     const inv = this.stage.root.quaternion.clone().invert();
     const g = new THREE.Vector3(0, -1, 0).applyQuaternion(inv);
-    const moves = this.sim.applyGravity([g.x, g.y, g.z]);
+    const before = this.sim.snapshot();
+    const moves = this.sim.applyGravity([g.x, g.y, g.z], this.tiltMode ? TILT_THRESHOLD : 0.55);
+    if (!moves.length) return;
+    // 기울이기도 한 수: 되돌릴 수 있게 기록
+    this.undoStack.push(before);
+    this.moveCount++;
     for (const m of moves) {
-      const dur = 0.07 + 0.06 * Math.sqrt(Math.abs(m.delta));
+      const dur = 0.08 + 0.055 * Math.sqrt(Math.abs(m.delta));
+      if (m.removed) {
+        const to = this.committed(m.part).addScaledVector(axisVec(m.axis), m.delta + Math.sign(m.delta) * 2.5);
+        this.sfx.whoosh();
+        this.animate(m.part, to, 0.5, ease.inQuad, { fadeTo: 0 });
+        const msg = this.def.coach?.removed?.[this.def.parts[m.part].id];
+        if (msg) this.events.coach(msg);
+        continue;
+      }
       this.animate(m.part, this.committed(m.part), dur, ease.inQuad, {
         onDone: () => {
           this.sfx.clink();
@@ -431,6 +578,8 @@ export class Game {
         },
       });
     }
+    this.emitMoves();
+    this.checkSolved();
   }
 
   /** 핀이 떨어질 때 상자 전체가 아주 살짝 덜컹 (소리를 못 듣는 사람을 위한 시각 단서) */
@@ -456,8 +605,7 @@ export class Game {
     opts: { fadeTo?: number; onDone?: () => void } = {},
   ): void {
     const from = this.view.getOffset(p).clone();
-    const mat = this.view.meshes[p].material as THREE.MeshStandardMaterial;
-    const o0 = this.view.meshes[p].visible ? mat.opacity : 0;
+    const o0 = this.view.getOpacity(p);
     let t = 0;
     const step = (dt: number): boolean => {
       if (this.anims.get(p) !== step || this.disposed) return false;
@@ -530,9 +678,13 @@ export class Game {
     if (!res || !res.actions.length) return '음… 힌트를 찾지 못했어요. 처음부터 다시 해볼까요?';
     const a = res.actions[0];
     if (a.kind === 'tilt') {
+      const i = a.axis * 2 + (a.dir > 0 ? 0 : 1);
+      if (this.tiltMode) {
+        const names = ['오른쪽', '왼쪽', '위', '아래', '내 쪽', '먼 쪽'];
+        return `쟁반을 ${names[i]}으로 기울여 보세요. (남은 최소 ${res.actions.length}번)`;
+      }
       const names = this.def.faceNames ?? ['오른쪽 면', '왼쪽 면', '윗면', '아랫면', '앞면', '뒷면'];
-      const face = names[a.axis * 2 + (a.dir > 0 ? 0 : 1)];
-      return `${face}이 바닥을 향하도록 퍼즐을 기울여 보세요.`;
+      return `${names[i]}이 바닥을 향하도록 퍼즐을 기울여 보세요.`;
     }
     const dir = a.kind === 'move' ? Math.sign(a.delta) : a.dir;
     this.wiggle(a.part, a.axis, dir);
@@ -543,8 +695,6 @@ export class Game {
   }
 
   private wiggle(p: number, axis: Axis, dir: number): void {
-    const mesh = this.view.meshes[p];
-    const mat = mesh.material as THREE.MeshStandardMaterial;
     const base = this.committed(p);
     const v = axisVec(axis).multiplyScalar(dir);
     let t = 0;
@@ -552,7 +702,7 @@ export class Game {
     this.anims.delete(p);
     const step = (dt: number): boolean => {
       if (this.disposed || this.drag?.part === p) {
-        mat.emissive.setRGB(0, 0, 0);
+        if (!this.disposed) this.view.setGlow(p, 0, 0, 0);
         return false;
       }
       t = Math.min(1, t + dt / dur);
@@ -560,9 +710,9 @@ export class Game {
       const pos = base.clone().addScaledVector(v, k);
       this.view.setOffset(p, pos.x, pos.y, pos.z);
       const glow = Math.sin(t * Math.PI) * 0.45;
-      mat.emissive.setRGB(glow * 0.9, glow * 0.55, glow * 0.15);
+      this.view.setGlow(p, glow * 0.9, glow * 0.55, glow * 0.15);
       if (t >= 1) {
-        mat.emissive.setRGB(0, 0, 0);
+        this.view.setGlow(p, 0, 0, 0);
         this.settle(p, 0.1);
         return false;
       }

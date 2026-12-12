@@ -9,6 +9,9 @@
     "preview": "vite preview --host",
     "test": "vitest run",
     "gen:burr": "tsx scripts/gen-burr.ts",
+    "gen:slide": "tsx scripts/gen-slide.ts",
+    "gen:maze": "tsx scripts/gen-maze.ts",
+    "gen:lock": "tsx scripts/gen-lock.ts",
     "gen:icons": "node scripts/gen-icons.mjs"
   },
   "dependencies": {

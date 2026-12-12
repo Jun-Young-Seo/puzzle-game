@@ -16,12 +16,18 @@ interface WoodSpec {
   roughness: number;
 }
 
-const WOODS: Record<Exclude<Role, 'metal' | 'gold'>, WoodSpec> = {
-  light: { light: '#e6c896', dark: '#c19458', roughness: 0.52 }, // 단풍나무
-  dark: { light: '#8f5d3e', dark: '#553420', roughness: 0.5 }, // 호두나무
-  red: { light: '#cf8657', dark: '#93492c', roughness: 0.48 }, // 체리
-  mid: { light: '#c99f68', dark: '#8f6435', roughness: 0.52 }, // 참나무
-  pale: { light: '#eee0c4', dark: '#cbb48a', roughness: 0.55 }, // 물푸레
+type WoodRole = Exclude<Role, 'metal' | 'gold' | 'steel'>;
+
+/**
+ * 색은 "기능"을 말한다: 고정된 틀은 어둡게, 움직이는 조각은 밝게, 목표 조각은 빨갛게.
+ * 그래서 나무끼리도 밝기 차이를 크게 벌려 두었다 (결 무늬보다 조각 구분이 먼저 보이도록).
+ */
+const WOODS: Record<WoodRole, WoodSpec> = {
+  light: { light: '#ecd2a2', dark: '#d2ad74', roughness: 0.52 }, // 단풍나무
+  dark: { light: '#7d4d31', dark: '#5a3420', roughness: 0.5 }, // 호두나무
+  red: { light: '#d66a3e', dark: '#ad4826', roughness: 0.46 }, // 붉게 칠한 나무
+  mid: { light: '#c79558', dark: '#a8763d', roughness: 0.52 }, // 참나무
+  pale: { light: '#f3e7cf', dark: '#dccaa4', roughness: 0.55 }, // 물푸레
 };
 
 const WOOD_GLSL = /* glsl */ `
@@ -69,7 +75,7 @@ vec3 woodColor(vec3 pos, out float ring) {
   ring = smoothstep(0.5, 0.82, f) * (1.0 - smoothstep(0.86, 1.0, f));
   float fiber = wNoise(p * vec3(0.7, 26.0, 26.0));
   float blotch = wFbm(p * vec3(0.25, 1.4, 1.4));
-  float t = clamp(ring * 0.55 + fiber * 0.2 + (blotch - 0.5) * 0.12, 0.0, 1.0);
+  float t = clamp(ring * 0.5 + fiber * 0.16 + (blotch - 0.5) * 0.08, 0.0, 1.0);
   return mix(uWoodLight, uWoodDark, t);
 }
 `;
@@ -92,7 +98,7 @@ function seeded(seed: number) {
   };
 }
 
-export function createWoodMaterial(role: Exclude<Role, 'metal' | 'gold'>, grain: Axis, seed: number): THREE.MeshPhysicalMaterial {
+export function createWoodMaterial(role: WoodRole, grain: Axis, seed: number): THREE.MeshPhysicalMaterial {
   const spec = WOODS[role];
   const rnd = seeded(seed);
   const m = new THREE.MeshPhysicalMaterial({
@@ -135,8 +141,17 @@ export function createWoodMaterial(role: Exclude<Role, 'metal' | 'gold'>, grain:
 }
 
 export function createMaterial(role: Role, grain: Axis, seed: number): THREE.MeshStandardMaterial {
+  // 금속은 주변(환경광)을 비추는 재질이라, 환경광을 줄인 만큼 금속만 반사를 키워 칙칙해지지 않게 한다
+  if (role === 'steel')
+    return new THREE.MeshStandardMaterial({ color: '#e4e8ee', metalness: 1, roughness: 0.14, vertexColors: true, envMapIntensity: 1.8 });
   if (role === 'metal')
-    return new THREE.MeshStandardMaterial({ color: '#c8a466', metalness: 1, roughness: 0.32, vertexColors: true });
+    return new THREE.MeshStandardMaterial({
+      color: '#e2bd72',
+      metalness: 0.85,
+      roughness: 0.3,
+      vertexColors: true,
+      envMapIntensity: 2.0,
+    });
   if (role === 'gold')
     return new THREE.MeshPhysicalMaterial({
       color: '#ffc95a',
@@ -149,4 +164,38 @@ export function createMaterial(role: Role, grain: Axis, seed: number): THREE.Mes
       emissiveIntensity: 0.25,
     });
   return createWoodMaterial(role, grain, seed);
+}
+
+// ───────────────────────── 테두리선 (inverted hull) ─────────────────────────
+
+/** 모든 테두리선 재질이 함께 쓰는 값: 화면 해상도와 선 굵기(실제 픽셀) */
+export const outlineUniforms = {
+  uResolution: { value: new THREE.Vector2(1, 1) },
+  uWidth: { value: 2.4 },
+};
+
+/**
+ * 조각 윤곽선. 같은 메시를 "뒷면만", 법선 방향으로 화면상 몇 픽셀 부풀려서 진한 색으로 그린다.
+ * 앞면이 그 위를 덮으므로 바깥 둘레(실루엣)만 테두리처럼 남는다 → 조각과 조각의 경계가 또렷해진다.
+ * 부풀리는 양을 클립 공간에서 계산하므로 멀든 가깝든 선 굵기가 일정하다.
+ */
+export function createOutlineMaterial(color = '#2c1a0e'): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: { ...outlineUniforms, uColor: { value: new THREE.Color(color) } },
+    vertexShader: /* glsl */ `
+      uniform vec2 uResolution;
+      uniform float uWidth;
+      void main() {
+        vec4 clip = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        vec3 nView = normalize(normalMatrix * normal);
+        vec2 dir = (projectionMatrix * vec4(nView, 0.0)).xy;
+        float len = length(dir);
+        if (len > 1e-5) clip.xy += dir / len * (uWidth * 2.0 / uResolution) * clip.w;
+        gl_Position = clip;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor;
+      void main() { gl_FragColor = vec4(uColor, 1.0); }`,
+    side: THREE.BackSide,
+  });
 }

@@ -18,6 +18,9 @@ function burrDef(id: string, title: string, blurb: string, assign: string, view:
     blurb,
     goal: { type: 'disassembled' },
     view,
+    coach: {
+      start: '막대를 꾹 누르고 있으면 나머지가 투명해져서 그 막대의 홈이 보여요.',
+    },
     parts: pieces.map((cells, i) => ({
       id: `stick${i}`,
       cells,
@@ -34,13 +37,4 @@ export const burr = burrDef(
   '여섯 막대가 서로를 붙잡고 있다',
   '.22.02210021.22.4.2444210.5155554..4444403115555.33.03310331.33.',
   [-0.6, 0.5],
-);
-
-// 레벨 10 (첫 조각까지 10수) — 도전 과제
-export const burrHard = burrDef(
-  'burr-hard',
-  '열 번의 망설임',
-  '도전 과제 · 첫 막대가 빠지기까지 10수',
-  '.22.02210021.22.4444..11001155554344.011.0355535.33..031.031.33.',
-  [0.55, 0.45],
 );

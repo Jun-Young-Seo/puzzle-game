@@ -91,7 +91,7 @@ export function buildVoxelGeometry(cells: readonly Vec3[], r = 0.12, seg = 3): T
       const ao = (su: number, sv: number) => {
         const s1 = at(su, 0), s2 = at(0, sv), cr = at(su, sv);
         const occ = s1 && s2 ? 3 : s1 + s2 + cr;
-        return 1 - occ * 0.16;
+        return 1 - occ * 0.2;
       };
       const a00 = ao(-1, -1), a10 = ao(1, -1), a11 = ao(1, 1), a01 = ao(-1, 1);
       const p00 = P(uLo, vLo), p10 = P(uHi, vLo), p11 = P(uHi, vHi), p01 = P(uLo, vHi);

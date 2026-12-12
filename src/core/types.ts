@@ -4,7 +4,7 @@ export type Vec3 = readonly [number, number, number];
 export type Axis = 0 | 1 | 2; // x, y, z
 
 /** 재질 역할. 스킨이 역할 → 실제 재질을 정한다 (모양과 외형의 분리). */
-export type Role = 'light' | 'dark' | 'red' | 'mid' | 'pale' | 'metal' | 'gold';
+export type Role = 'light' | 'dark' | 'red' | 'mid' | 'pale' | 'metal' | 'gold' | 'steel';
 
 export interface PartDef {
   id: string;
@@ -21,6 +21,8 @@ export interface PartDef {
   removable?: boolean;
   /** 나뭇결 방향. 기본값은 가장 긴 축. */
   grain?: Axis;
+  /** 겉모양. 'ball' 이면 셀 하나를 구슬로 그린다 (충돌은 똑같이 셀 단위). */
+  look?: 'voxel' | 'ball';
 }
 
 export type Goal =
@@ -52,4 +54,14 @@ export interface PuzzleDef {
   view?: [number, number];
   /** 로컬 축 방향(+x,-x,+y,-y,+z,-z)의 이름. "기울이기" 힌트 문구에 쓴다. */
   faceNames?: [string, string, string, string, string, string];
+  /**
+   * 한 손가락으로 빈 곳을 끌 때:
+   *  - 'orbit' (기본): 퍼즐을 손에 들고 돌린다
+   *  - 'tilt': 쟁반처럼 좌우/앞뒤로 기울인다. 손을 떼면 수평으로 돌아온다.
+   */
+  control?: 'orbit' | 'tilt';
+  /** 카메라가 내려다보는 각도(라디안). 쟁반형 퍼즐은 높게. */
+  elevation?: number;
+  /** 처음 확대 정도 (1 = 퍼즐 외접구가 화면에 꽉 차게, 작을수록 크게). 납작한 퍼즐은 작게. */
+  zoom?: number;
 }

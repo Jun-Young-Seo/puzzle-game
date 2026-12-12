@@ -79,7 +79,9 @@ function play(i: number): void {
   $('pz-title').textContent = def.title;
   $('pz-goal').textContent = def.goalText;
   $('coach').classList.remove('show');
-  stage.setFrame(0.5, 0.5, 1);
+  // 가로 화면: 위쪽 제목과 오른쪽 도구 막대를 피해서 살짝 왼쪽 아래로
+  const landscape = window.innerWidth > window.innerHeight && window.innerHeight < 540;
+  stage.setFrame(landscape ? 0.46 : 0.5, landscape ? 0.56 : 0.5, 1);
   game = new Game(def, stage, sfx, {
     coach: (t) => coach(t),
     moves: (_n, canUndo) => (($('btn-undo') as HTMLButtonElement).disabled = !canUndo),
@@ -100,7 +102,7 @@ function play(i: number): void {
 function frameMenu(): void {
   const landscape = window.innerWidth > window.innerHeight && window.innerHeight < 540;
   if (landscape) stage.setFrame(0.3, 0.55, 1.15);
-  else stage.setFrame(0.5, 0.36, 1.5);
+  else stage.setFrame(0.5, 0.4, 1.3);
 }
 window.addEventListener('resize', () => {
   if (current < 0) frameMenu();
